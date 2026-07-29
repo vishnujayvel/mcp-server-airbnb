@@ -12,6 +12,7 @@ import {
   findNodeLocation,
   extractLocationCoordinate,
   recoverLocationSection,
+  extractMediaTour,
 } from "../dist/util.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -169,6 +170,109 @@ test("recoverLocationSection never throws and never emits null/0 coordinates", (
   assert.doesNotThrow(() => recoverLocationSection([], null));
   const out = recoverLocationSection([], null);
   assert.deepEqual(out, []);
+});
+
+// --- photo tour (mediaTour / sleepingArrangements / bathroomsTour): per-room
+// amenity fingerprint is the primary payload, not the images. A listing can claim
+// N bedrooms while one "bedroom" stop is missing the amenities its peers all carry
+// (Clothing storage, Hangers, Essentials, Room-darkening shades) - that gap is what
+// exposes a capacity-vs-reality mismatch on a group trip. Raw image data (uri,
+// imageId, assetMetadata, tags) is deliberately never emitted: this fork's whole
+// selling point is staying far below stock token cost. ---
+
+test("extractMediaTour returns stop names, deduped captions, and per-room amenities", () => {
+  const pdp = findPdpPresentation(fx.photoTour);
+  const out = extractMediaTour(pdp?.mediaTour);
+  assert.equal(out.sectionTitle, "Photo tour");
+
+  const bedroom1 = out.stops.find((s) => s.name === "Bedroom 1");
+  assert.deepEqual(bedroom1.captions, [
+    "Master bedroom with king bed and attached master bathroom on main level",
+  ]);
+  assert.deepEqual(bedroom1.amenities, [
+    "King bed",
+    "Bed linens",
+    "Clothing storage",
+    "Essentials",
+    "Extra pillows and blankets",
+    "Hangers",
+    "Heating",
+    "Room-darkening shades",
+  ]);
+
+  // Never emit image internals - that's the whole point of the compact shape.
+  const json = JSON.stringify(out);
+  assert.ok(!json.includes("imageId"));
+  assert.ok(!json.includes("assetMetadata"));
+  assert.ok(!json.includes("uri"));
+  assert.ok(!json.includes("tags"));
+});
+
+test("extractMediaTour surfaces the real-world discriminator: Bedroom 5 is missing amenities Bedrooms 1-4 all carry, Game room lists Bed linens", () => {
+  const pdp = findPdpPresentation(fx.photoTour);
+  const out = extractMediaTour(pdp?.mediaTour);
+
+  const b1 = out.stops.find((s) => s.name === "Bedroom 1").amenities;
+  const b2 = out.stops.find((s) => s.name === "Bedroom 2").amenities;
+  const b3 = out.stops.find((s) => s.name === "Bedroom 3").amenities;
+  const b4 = out.stops.find((s) => s.name === "Bedroom 4").amenities;
+  const b5 = out.stops.find((s) => s.name === "Bedroom 5").amenities;
+  const gameRoom = out.stops.find((s) => s.name === "Game room").amenities;
+
+  for (const amenity of ["Clothing storage", "Hangers", "Essentials", "Room-darkening shades"]) {
+    assert.ok(b1.includes(amenity), `Bedroom 1 must list ${amenity}`);
+    assert.ok(b2.includes(amenity), `Bedroom 2 must list ${amenity}`);
+    assert.ok(b3.includes(amenity), `Bedroom 3 must list ${amenity}`);
+    assert.ok(b4.includes(amenity), `Bedroom 4 must list ${amenity}`);
+    assert.ok(!b5.includes(amenity), `Bedroom 5 must NOT list ${amenity} - this is the discriminator`);
+  }
+  assert.ok(gameRoom.includes("Bed linens"), "Game room lists Bed linens despite not being a bedroom stop");
+});
+
+test("extractMediaTour drops null captions but keeps the stop's other captions", () => {
+  const pdp = findPdpPresentation(fx.photoTourCaptionEdgeCases);
+  const out = extractMediaTour(pdp?.mediaTour);
+  const kitchen = out.stops.find((s) => s.name === "Kitchen");
+  // null caption dropped, whitespace-only caption dropped, duplicate "Full kitchen"
+  // deduped, and the last item falls back to localizedString since
+  // localizedStringWithTranslationPreference is absent on it.
+  assert.deepEqual(kitchen.captions, ["Full kitchen", "Fallback caption text"]);
+});
+
+test("extractMediaTour still returns a stop's name and captions when description is missing", () => {
+  const pdp = findPdpPresentation(fx.photoTourDescriptionMissing);
+  const out = extractMediaTour(pdp?.mediaTour);
+  const exterior = out.stops.find((s) => s.name === "Exterior");
+  assert.equal(exterior.name, "Exterior");
+  assert.deepEqual(exterior.captions, ["Backyard with hot tub"]);
+  assert.ok(!("amenities" in exterior), "missing description must omit amenities, never emit null/[]");
+});
+
+test("extractMediaTour returns null when the tour key itself is absent, without throwing", () => {
+  const pdp = findPdpPresentation(fx.photoTourKeyAbsent);
+  assert.ok(extractMediaTour(pdp?.mediaTour), "mediaTour is present on this fixture");
+  assert.equal(extractMediaTour(pdp?.sleepingArrangements), null, "sleepingArrangements is absent");
+  assert.equal(extractMediaTour(pdp?.bathroomsTour), null, "bathroomsTour is absent");
+  assert.equal(extractMediaTour(undefined), null);
+  assert.equal(extractMediaTour(null), null);
+});
+
+test("extractMediaTour returns null when stops is an empty array", () => {
+  const pdp = findPdpPresentation(fx.photoTourStopsEmpty);
+  assert.equal(extractMediaTour(pdp?.bathroomsTour), null);
+});
+
+test("extractMediaTour returns null when stops is missing entirely, without throwing", () => {
+  const pdp = findPdpPresentation(fx.photoTourStopsMissing);
+  assert.doesNotThrow(() => extractMediaTour(pdp?.mediaTour));
+  assert.equal(extractMediaTour(pdp?.mediaTour), null);
+});
+
+test("extractMediaTour never throws on a garbage or empty input", () => {
+  assert.doesNotThrow(() => extractMediaTour({}));
+  assert.doesNotThrow(() => extractMediaTour("not an object"));
+  assert.doesNotThrow(() => extractMediaTour({ stops: "not an array" }));
+  assert.doesNotThrow(() => extractMediaTour({ stops: [null, undefined, 42] }));
 });
 
 test("a result with an unusable id still returns everything else it has", () => {
