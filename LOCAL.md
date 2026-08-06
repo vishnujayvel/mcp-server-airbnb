@@ -9,11 +9,12 @@
 }
 ```
 
-Not `npx -y @openbnb/mcp-server-airbnb`. The published package returns empty amenities,
-which makes the A/C constraint unverifiable without opening a browser per listing.
+Not `npx -y @openbnb/mcp-server-airbnb`. Upstream 0.3.0 (released 2026-08-06, merging
+PR #42) fixed the empty-amenities regression, but `local` still carries features the
+published package lacks: compact search, the structured price breakdown, LOCATION_DEFAULT
+recovery, and the photo tour.
 
-We run our patched build regardless of whether upstream merges anything. Upstream is
-semi-dormant — last commit 2026-04-14, zero of the last five PRs merged — so a merge is a
+We run our patched build regardless of whether upstream merges anything — a merge is a
 bonus, never a dependency.
 
 ## What `local` contains
@@ -22,7 +23,7 @@ bonus, never a dependency.
 
 | branch | upstream | what it does |
 |---|---|---|
-| `fix/amenities-extraction-pdp-presentation` | PR #42 | recovers amenities + highlights from `pdpPresentation`, keeps the `available` flag |
+| `fix/amenities-extraction-pdp-presentation` | PR #42 — **merged, in 0.3.0** | recovers amenities + highlights from `pdpPresentation`; upstream reworked the output into an object keyed by category (`keyAmenityGroups`), struck-through items under Airbnb's own `Not included` category |
 | `feat/compact-search-responses` | PR #43 | `compact: true`, 62.7% fewer tokens, plus the first test suite |
 | `feat/structured-price-breakdown` | — | typed price line items, surfaces the "total before taxes" note |
 
@@ -41,11 +42,11 @@ So:
   ```
 - After merging anything into `local`, rebuild and re-verify:
   ```sh
-  npm test && node test-amenities.mjs
+  npm test && node test-amenities.js
   ```
 
 ## Verifying the live build
 
-`test-amenities.mjs` drives the built server over stdio against three real listings and
+`test-amenities.js` drives the built server over stdio against three real listings and
 asserts amenity recovery, including the struck-through case. `npm test` is the offline
 fixture suite. Run both after any merge.
