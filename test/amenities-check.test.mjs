@@ -95,7 +95,43 @@ for (const heading of ["Not included", "What's not offered"]) {
     const result = check({ [HEATING]: [has("Heating")], [heading]: [lacks("Central air conditioning")] });
     assertFails(result, [MISSING]);
   });
+
+  test(`"${heading}": a subtitle on the excluded item does not hide a conflict`, () => {
+    const excluded = [lacks("Dryer", "No dryer on site")];
+    for (const offered of [has("Dryer"), has("Dryer", "In unit, free")]) {
+      const result = check({ ...HEALTHY, "Bedroom and laundry": [offered], [heading]: excluded });
+      assertFails(result, [conflict("Dryer (No dryer on site)")]);
+    }
+  });
+
+  test(`"${heading}": an offered item with a qualifier still offers the excluded one`, () => {
+    for (const [name, offered] of [
+      ["TV", "TV with standard cable"],
+      ["Wifi", "Wifi – 100 Mbps"],
+      ["AC", "AC - split type ductless system"],
+    ]) {
+      const result = check({ ...HEALTHY, Entertainment: [has(offered)], [heading]: [lacks(name)] });
+      assertFails(result, [conflict(name)]);
+    }
+  });
 }
+
+test("a subtitle on an item marked unavailable does not hide a conflict", () => {
+  const result = check({
+    ...HEALTHY,
+    Bathroom: [has("Hair dryer"), lacks("Dryer", "In unit, free")],
+    "Bedroom and laundry": [has("Dryer")],
+  });
+  assertFails(result, [conflict("Dryer (In unit, free)")]);
+});
+
+test("an excluded item with a qualifier is not the plain item", () => {
+  assertPasses(check({ ...HEALTHY, Entertainment: [has("TV")], "Not included": [lacks("TV with standard cable")] }));
+});
+
+test("an expected amenity offered with a qualifier passes", () => {
+  assertPasses(check({ [HEATING]: [has("Central air conditioning – set by the host")] }));
+});
 
 test("an expected amenity that is absent fails", () => {
   assertFails(check({ [HEATING]: [has("Ceiling fan")] }), [MISSING]);

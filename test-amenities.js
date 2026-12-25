@@ -64,6 +64,10 @@ const UNAVAILABLE = " — unavailable";
 // Items arrive joined with ", " and a "(subtitle)" can hold commas of its own, so only a
 // comma outside parentheses ends an item. A title that contains ", " stays ambiguous.
 const splitItems = (list) => list.split(/, (?![^()]*\))/).filter(Boolean);
+// A "(subtitle)" describes an item and is not part of its name.
+const titleOf = (item) => item.replace(/ \(.*$/, "");
+// What can follow a name in an offered title: "TV with standard cable", "Wifi – 100 Mbps".
+const QUALIFIER = / (?:with|–|-) .*$/;
 
 let failures = 0;
 for (const c of CASES) {
@@ -102,15 +106,15 @@ for (const c of CASES) {
   const excluded = [];
   const unavailable = [];
   for (const [heading, list] of Object.entries(groups)) {
-    const out = [];
+    const lacking = [];
     for (const item of splitItems(list)) {
       const marked = item.endsWith(UNAVAILABLE);
       const name = marked ? item.slice(0, -UNAVAILABLE.length) : item;
-      if (marked || EXCLUDED_HEADING.test(heading)) out.push(name);
+      if (marked || EXCLUDED_HEADING.test(heading)) lacking.push(name);
       else offered.push(name);
     }
-    if (out.length) unavailable.push(`${heading} -> ${out.join(", ")}`);
-    excluded.push(...out);
+    if (lacking.length) unavailable.push(`${heading} -> ${lacking.join(", ")}`);
+    excluded.push(...lacking);
   }
   console.log(`  unavailable: ${unavailable.length ? unavailable.join(" ; ") : "none"}`);
 
@@ -119,8 +123,12 @@ for (const c of CASES) {
   const ac = /air conditioning|\bac\b|heat pump|mini.?split|ductless/i.exec(heatOffered);
   console.log("  A/C:", ac ? `available ("${ac[0]}")` : "not listed as available");
 
-  // Match whole items, with or without a subtitle: "Hot water" is not "Hot water kettle".
-  const isOffered = (name) => offered.some((o) => o === name || o.startsWith(`${name} (`));
+  // Match whole names, not substrings: "Hot water" is not "Hot water kettle". An offered
+  // item may add a qualifier to the name. An excluded item's qualifier stays part of it.
+  const isOffered = (name) => offered.some((o) => {
+    const title = titleOf(o);
+    return title === titleOf(name) || title.replace(QUALIFIER, "") === titleOf(name);
+  });
 
   // An amenity the listing lacks must never read as one it offers.
   for (const name of excluded) {
